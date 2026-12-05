@@ -1,0 +1,35 @@
+name: qcollect_assessor
+version: 1.0.0+1
+publish_to: "none"
+description: Native Flutter assessor application for QCollect multi-project assessments.
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  dio: ^5.11.0
+  flutter_secure_storage: ^10.3.1
+  sqflite: ^2.4.3
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  connectivity_plus: ^7.3.1
+  # Exact pin: 14.0.3 pulls package_info_plus 10.x via geolocator_linux,
+  # which conflicts with file_picker 11.x on win32 constraints.
+  geolocator: 14.0.2
+  image_picker: ^1.2.3
+  file_picker: 11.0.2
+  signature: ^6.3.0
+  intl: ^0.20.2
+  uuid: ^4.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

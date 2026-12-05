@@ -1,0 +1,3 @@
+# Copy to local.properties and set your Flutter SDK path only when Android Studio does not create it automatically.
+flutter.sdk=C:\\src\\flutter
+sdk.dir=C:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
