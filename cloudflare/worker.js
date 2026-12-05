@@ -35,6 +35,11 @@ export default {
     const target = new URL(url.pathname + url.search, BACKEND);
     const headers = new Headers(request.headers);
     headers.set('Host', new URL(BACKEND).host);
+    // Same-origin browser calls include Origin; strip so Spring CORS does not reject.
+    headers.delete('origin');
+    headers.delete('Origin');
+    headers.delete('referer');
+    headers.delete('Referer');
     headers.delete('cf-connecting-ip');
     headers.delete('cf-ipcountry');
     headers.delete('cf-ray');
