@@ -21,7 +21,16 @@ Config lives in `lib/src/core/config.dart` (`AppConfig.apiBaseUrl`).
 
 ## Hosted web app
 
-Public GitHub Pages build (this repo):
+Public Cloudflare Worker (current):
+
+```text
+https://qcollect-assessor.iaa-agrivoltaics.workers.dev
+```
+
+The Worker serves the Flutter web build and proxies API calls to
+`https://qcollect-backend.onrender.com` (same-origin for the browser).
+
+GitHub Pages (when this repo is on GitHub and Pages is enabled):
 
 ```text
 https://arvindsinghbisht.github.io/qcollect-assessor/
