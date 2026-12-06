@@ -81,18 +81,50 @@ class _FormsScreenState extends State<FormsScreen> {
             builder: (context, snapshot) {
               if (!snapshot.hasData) return const SizedBox(height: 4);
               final dashboard = snapshot.data!;
-              return SizedBox(
-                height: 92,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _Metric(label: 'Total', value: dashboard.totalSubmissions, icon: Icons.assignment_turned_in_outlined),
-                    _Metric(label: 'Drafts', value: dashboard.draft, icon: Icons.drafts_outlined),
-                    _Metric(label: 'Submitted', value: dashboard.submitted, icon: Icons.outbox_outlined),
-                    _Metric(label: 'Approved', value: dashboard.approved, icon: Icons.verified_outlined),
-                    _Metric(label: 'Rejected', value: dashboard.rejected, icon: Icons.cancel_outlined),
-                  ],
-                ),
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  // Fit two compact metric tiles per row on ~390px phones.
+                  final tileWidth = width >= 520
+                      ? (width - 20) / 3
+                      : (width - 10) / 2;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _Metric(
+                        width: tileWidth,
+                        label: 'Total',
+                        value: dashboard.totalSubmissions,
+                        icon: Icons.assignment_turned_in_outlined,
+                      ),
+                      _Metric(
+                        width: tileWidth,
+                        label: 'Drafts',
+                        value: dashboard.draft,
+                        icon: Icons.drafts_outlined,
+                      ),
+                      _Metric(
+                        width: tileWidth,
+                        label: 'Submitted',
+                        value: dashboard.submitted,
+                        icon: Icons.outbox_outlined,
+                      ),
+                      _Metric(
+                        width: tileWidth,
+                        label: 'Approved',
+                        value: dashboard.approved,
+                        icon: Icons.verified_outlined,
+                      ),
+                      _Metric(
+                        width: tileWidth,
+                        label: 'Rejected',
+                        value: dashboard.rejected,
+                        icon: Icons.cancel_outlined,
+                      ),
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -168,35 +200,61 @@ class _FormsScreenState extends State<FormsScreen> {
 }
 
 class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.value, required this.icon});
+  const _Metric({
+    required this.width,
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  final double width;
   final String label;
   final int value;
   final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 126,
-      margin: const EdgeInsets.only(right: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFE5EAF0)),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('$value', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-              Text(label, style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600)),
-            ],
-          ),
-        ],
+    return SizedBox(
+      width: width,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: const Color(0xFFE5EAF0)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$value',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.blueGrey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

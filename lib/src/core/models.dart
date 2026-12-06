@@ -156,7 +156,9 @@ class SubmissionSummary {
   const SubmissionSummary({
     required this.id,
     required this.formId,
+    required this.formName,
     required this.accessorId,
+    required this.accessorName,
     required this.status,
     required this.latitude,
     required this.longitude,
@@ -164,7 +166,9 @@ class SubmissionSummary {
   });
   final String id;
   final String formId;
+  final String formName;
   final String accessorId;
+  final String accessorName;
   final String status;
   final double? latitude;
   final double? longitude;
@@ -174,7 +178,9 @@ class SubmissionSummary {
     return SubmissionSummary(
       id: '${json['id'] ?? ''}',
       formId: '${json['formId'] ?? ''}',
+      formName: '${json['formName'] ?? ''}',
       accessorId: '${json['accessorId'] ?? ''}',
+      accessorName: '${json['accessorName'] ?? ''}',
       status: '${json['status'] ?? 'DRAFT'}',
       latitude: double.tryParse('${json['latitude'] ?? ''}'),
       longitude: double.tryParse('${json['longitude'] ?? ''}'),

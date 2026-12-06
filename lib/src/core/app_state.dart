@@ -41,6 +41,8 @@ class AppState extends ChangeNotifier {
   String authError = '';
   int pendingDrafts = 0;
   int unreadNotifications = 0;
+  /// Bumped after submit/sync/tab focus so History and Drafts reload from API.
+  int listEpoch = 0;
 
   bool get isLoggedIn => session != null && session!.accessToken.isNotEmpty;
   bool get needsProjectSelection => isLoggedIn && selectedProject == null;
@@ -148,11 +150,17 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void bumpLists() {
+    listEpoch += 1;
+    notifyListeners();
+  }
+
   Future<void> syncCurrentProject() async {
     final project = selectedProject;
     if (project == null) return;
     await sync.syncPending(project.projectId);
     await refreshBadges();
+    bumpLists();
   }
 
   Future<void> logout({bool callServer = true}) async {

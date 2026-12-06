@@ -143,63 +143,192 @@ class SurveyField {
       ].contains(type);
 
   factory SurveyField.fromJson(Map<String, dynamic> json) {
+    final normalized = normalizeSurveyFieldJson(json);
     int? intValue(dynamic value) =>
         value == null ? null : int.tryParse('$value');
     double? doubleValue(dynamic value) =>
         value == null ? null : double.tryParse('$value');
 
     return SurveyField(
-      id: '${json['id'] ?? ''}',
-      type: '${json['type'] ?? 'Text'}',
-      label: '${json['label'] ?? 'Untitled field'}',
-      placeholder: '${json['placeholder'] ?? ''}',
-      help: '${json['help'] ?? json['helpText'] ?? ''}',
-      required: json['required'] == true,
-      readOnly: json['readOnly'] == true,
-      hidden: json['hidden'] == true,
-      defaultValue: json['defaultValue'],
-      options: asList(json['options']).map((item) => '$item').toList(),
-      minLength: intValue(json['minLength']),
-      maxLength: intValue(json['maxLength']),
-      regex: '${json['regex'] ?? ''}',
-      min: doubleValue(json['min']),
-      max: doubleValue(json['max']),
-      step: doubleValue(json['step']),
-      prefix: '${json['prefix'] ?? ''}',
-      suffix: '${json['suffix'] ?? ''}',
-      minDate: '${json['minDate'] ?? ''}',
-      maxDate: '${json['maxDate'] ?? ''}',
-      disablePastDates: json['disablePastDates'] == true,
-      disableFutureDates: json['disableFutureDates'] == true,
-      allowedFileTypes: asList(json['allowedFileTypes'])
+      id: '${normalized['id'] ?? ''}',
+      type: '${normalized['type'] ?? 'Text'}',
+      label: '${normalized['label'] ?? 'Untitled field'}',
+      placeholder: '${normalized['placeholder'] ?? ''}',
+      help: '${normalized['help'] ?? normalized['helpText'] ?? ''}',
+      required: normalized['required'] == true,
+      readOnly: normalized['readOnly'] == true,
+      hidden: normalized['hidden'] == true,
+      defaultValue: normalized['defaultValue'],
+      options: asList(normalized['options']).map((item) => '$item').toList(),
+      minLength: intValue(normalized['minLength']),
+      maxLength: intValue(normalized['maxLength']),
+      regex: '${normalized['regex'] ?? ''}',
+      min: doubleValue(normalized['min']),
+      max: doubleValue(normalized['max']),
+      step: doubleValue(normalized['step']),
+      prefix: '${normalized['prefix'] ?? ''}',
+      suffix: '${normalized['suffix'] ?? ''}',
+      minDate: '${normalized['minDate'] ?? ''}',
+      maxDate: '${normalized['maxDate'] ?? ''}',
+      disablePastDates: normalized['disablePastDates'] == true,
+      disableFutureDates: normalized['disableFutureDates'] == true,
+      allowedFileTypes: asList(normalized['allowedFileTypes'])
           .map((item) => '$item')
           .toList(),
-      maxFileSizeMB: doubleValue(json['maxFileSizeMB']),
-      multipleFiles: json['multipleFiles'] == true,
-      ratingScale: intValue(json['ratingScale']) ?? 5,
-      npsMinLabel: '${json['npsMinLabel'] ?? 'Not likely'}',
-      npsMaxLabel: '${json['npsMaxLabel'] ?? 'Very likely'}',
-      matrixRows: asList(json['matrixRows'])
+      maxFileSizeMB: doubleValue(normalized['maxFileSizeMB']),
+      multipleFiles: normalized['multipleFiles'] == true,
+      ratingScale: intValue(normalized['ratingScale']) ?? 5,
+      npsMinLabel: '${normalized['npsMinLabel'] ?? 'Not likely'}',
+      npsMaxLabel: '${normalized['npsMaxLabel'] ?? 'Very likely'}',
+      matrixRows: asList(normalized['matrixRows'])
           .map((item) => MatrixItem.fromJson(asMap(item)))
           .toList(),
-      matrixColumns: asList(json['matrixColumns'])
+      matrixColumns: asList(normalized['matrixColumns'])
           .map((item) => MatrixItem.fromJson(asMap(item)))
           .toList(),
-      repeaterFields: asList(json['repeaterFields'])
+      repeaterFields: asList(normalized['repeaterFields'])
           .map((item) => SurveyField.fromJson(asMap(item)))
           .toList(),
-      minRepeats: intValue(json['minRepeats']),
-      maxRepeats: intValue(json['maxRepeats']),
-      highAccuracy: json['highAccuracy'] == true,
-      geotagRequired: json['geotagRequired'] == true,
-      includeTimestamp: json['includeTimestamp'] == true,
-      allowGalleryUpload: json['allowGalleryUpload'] == true,
-      requireCameraOnly: json['requireCameraOnly'] == true,
-      logic: asList(json['logic'])
+      minRepeats: intValue(normalized['minRepeats']),
+      maxRepeats: intValue(normalized['maxRepeats']),
+      highAccuracy: normalized['highAccuracy'] == true,
+      geotagRequired: normalized['geotagRequired'] == true,
+      includeTimestamp: normalized['includeTimestamp'] == true,
+      allowGalleryUpload: normalized['allowGalleryUpload'] == true,
+      requireCameraOnly: normalized['requireCameraOnly'] == true,
+      logic: asList(normalized['logic'])
           .map((item) => SurveyLogicRule.fromJson(asMap(item)))
           .toList(),
     );
   }
+}
+
+/// Accept QCollect (`fields`) and SurveyJS (`elements`) page payloads.
+List<dynamic> pageFieldItems(Map<String, dynamic> json) {
+  final fields = asList(json['fields']);
+  if (fields.isNotEmpty) return fields;
+  return asList(json['elements']);
+}
+
+/// Map SurveyJS element types / keys onto the QCollect field shape.
+Map<String, dynamic> normalizeSurveyFieldJson(Map<String, dynamic> json) {
+  final out = Map<String, dynamic>.from(json);
+  final rawType = '${json['type'] ?? 'Text'}';
+  final looksSurveyJs = json.containsKey('name') ||
+      json.containsKey('title') ||
+      json.containsKey('isRequired') ||
+      json.containsKey('choices') ||
+      _surveyJsTypes.contains(rawType);
+
+  if (looksSurveyJs) {
+    out['id'] = '${json['id'] ?? json['name'] ?? ''}';
+    if ('${out['id']}'.isEmpty) {
+      out['id'] = 'field-${rawType.hashCode.abs()}';
+    }
+    out['label'] =
+        '${json['label'] ?? json['title'] ?? json['name'] ?? 'Untitled field'}';
+    out['required'] = json['required'] == true || json['isRequired'] == true;
+    out['placeholder'] =
+        '${json['placeholder'] ?? json['placeHolder'] ?? ''}';
+    out['help'] =
+        '${json['help'] ?? json['helpText'] ?? json['description'] ?? ''}';
+    out['type'] = mapSurveyJsType(rawType);
+    out['options'] = _coerceOptions(json['options'] ?? json['choices']);
+    if (json['defaultValue'] == null && json['default'] != null) {
+      out['defaultValue'] = json['default'];
+    }
+    if (json['rateMax'] != null) {
+      out['ratingScale'] = json['rateMax'];
+    }
+  } else {
+    out['id'] = '${json['id'] ?? json['name'] ?? ''}';
+    out['label'] = '${json['label'] ?? json['title'] ?? 'Untitled field'}';
+    if (json['options'] == null && json['choices'] != null) {
+      out['options'] = _coerceOptions(json['choices']);
+    }
+    if (json['required'] != true && json['isRequired'] == true) {
+      out['required'] = true;
+    }
+  }
+
+  return out;
+}
+
+const _surveyJsTypes = {
+  'text',
+  'comment',
+  'radiogroup',
+  'checkbox',
+  'dropdown',
+  'tagbox',
+  'boolean',
+  'rating',
+  'ranking',
+  'file',
+  'image',
+  'imagepicker',
+  'signaturepad',
+  'expression',
+  'html',
+  'matrix',
+  'matrixdropdown',
+  'matrixdynamic',
+  'multipletext',
+  'paneldynamic',
+  'panel',
+};
+
+String mapSurveyJsType(String raw) {
+  switch (raw) {
+    case 'text':
+      return 'Text';
+    case 'comment':
+      return 'Long text';
+    case 'radiogroup':
+      return 'Radio group';
+    case 'checkbox':
+    case 'tagbox':
+      return 'Checkbox';
+    case 'dropdown':
+      return 'Dropdown';
+    case 'boolean':
+      return 'Checkbox';
+    case 'rating':
+    case 'ranking':
+      return 'Rating';
+    case 'file':
+    case 'image':
+    case 'imagepicker':
+      return 'File upload';
+    case 'signaturepad':
+      return 'Signature';
+    case 'matrix':
+    case 'matrixdropdown':
+    case 'matrixdynamic':
+      return 'Matrix';
+    case 'html':
+      return 'Paragraph';
+    case 'expression':
+      return 'Text';
+    case 'panel':
+    case 'paneldynamic':
+      return 'Section';
+    case 'multipletext':
+      return 'Long text';
+    default:
+      return raw.isEmpty ? 'Text' : raw;
+  }
+}
+
+List<dynamic> _coerceOptions(dynamic raw) {
+  return asList(raw).map((item) {
+    if (item is Map) {
+      final map = asMap(item);
+      final text = map['text'] ?? map['label'] ?? map['value'] ?? item;
+      return '$text';
+    }
+    return '$item';
+  }).toList();
 }
 
 class SurveyPage {
@@ -217,10 +346,10 @@ class SurveyPage {
 
   factory SurveyPage.fromJson(Map<String, dynamic> json) {
     return SurveyPage(
-      id: '${json['id'] ?? ''}',
-      title: '${json['title'] ?? 'Page'}',
+      id: '${json['id'] ?? json['name'] ?? ''}',
+      title: '${json['title'] ?? json['name'] ?? 'Page'}',
       description: '${json['description'] ?? ''}',
-      fields: asList(json['fields'])
+      fields: pageFieldItems(json)
           .map((item) => SurveyField.fromJson(asMap(item)))
           .toList(),
     );

@@ -1,8 +1,8 @@
 #!/bin/sh
 # This is a generated file; do not edit or check into version control.
 export "FLUTTER_ROOT=/home/ubuntu/flutter"
-export "FLUTTER_APPLICATION_PATH=/tmp/qcollect-assessor"
-export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=/tmp/qcollect-assessor/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework"
+export "FLUTTER_APPLICATION_PATH=/tmp/qcollect-assessor/qcollect-assessor"
+export "FLUTTER_FRAMEWORK_SWIFT_PACKAGE_PATH=/tmp/qcollect-assessor/qcollect-assessor/ios/Flutter/ephemeral/Packages/.packages/FlutterFramework"
 export "COCOAPODS_PARALLEL_CODE_SIGN=true"
 export "FLUTTER_TARGET=lib/main.dart"
 export "FLUTTER_BUILD_DIR=build"

@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:qcollect_assessor/src/app.dart';
+import 'package:qcollect_assessor/src/core/location_capture.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
 import 'package:qcollect_assessor/src/survey/logic_engine.dart';
 import 'package:qcollect_assessor/src/survey/survey_models.dart';
@@ -29,25 +29,29 @@ class _FormFillScreenState extends State<FormFillScreen> {
   Map<String, String> _errors = {};
   int _pageIndex = 0;
   bool _loading = true;
-  bool _saving = false;String _draftId = '';
-DateTime? _createdAt;
-String _serverSubmissionId = '';
-bool _initialised = false;
+  bool _saving = false;
+  String _draftId = '';
+  DateTime? _createdAt;
+  String _serverSubmissionId = '';
+  bool _initialised = false;
+  bool _capturingLocation = false;
+  String _locationError = '';
+  SubmissionLocation? _submissionLocation;
 
   @override
-void initState() {
-  super.initState();
-}
-
-@override
-void didChangeDependencies() {
-  super.didChangeDependencies();
-
-  if (!_initialised) {
-    _initialised = true;
-    unawaited(_initialise());
+  void initState() {
+    super.initState();
   }
-}
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    if (!_initialised) {
+      _initialised = true;
+      unawaited(_initialise());
+    }
+  }
 
   Future<void> _initialise() async {
     final state = AppScope.of(context);
@@ -66,6 +70,7 @@ void didChangeDependencies() {
           version: 1,
           surveyJson: existing.surveyJson,
         );
+        _submissionLocation = locationFromAnswers(_answers);
       } else {
         _survey = await state.forms.getSurvey(
           formId: widget.form.formId,
@@ -76,7 +81,7 @@ void didChangeDependencies() {
         _survey!.surveyJson,
         fallbackTitle: _survey!.formName,
       );
-      unawaited(_captureSubmissionLocation());
+      unawaited(_refreshSubmissionLocation(force: _submissionLocation == null));
     } catch (error) {
       if (mounted) showAppMessage(context, '$error', error: true);
     } finally {
@@ -84,26 +89,53 @@ void didChangeDependencies() {
     }
   }
 
-  Future<void> _captureSubmissionLocation() async {
+  void _applySubmissionLocation(SubmissionLocation location) {
+    _submissionLocation = location;
+    _locationError = '';
+    _answers = {
+      ..._answers,
+      submissionLocationAnswerKey: location.toAnswerMap(),
+    };
+  }
+
+  Future<bool> _refreshSubmissionLocation({bool force = false}) async {
+    if (!force && _submissionLocation != null) return true;
+    if (!mounted) return false;
+    setState(() {
+      _capturingLocation = true;
+      _locationError = '';
+    });
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return;
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      _answers['_submissionLocation'] = {
-        'latitude': position.latitude,
-        'longitude': position.longitude,
-        'accuracy': position.accuracy,
-      };
-    } catch (_) {}
+      final location = await captureSubmissionLocation();
+      if (!mounted) return false;
+      setState(() => _applySubmissionLocation(location));
+      return true;
+    } catch (error) {
+      if (!mounted) return false;
+      setState(() => _locationError = '$error');
+      return false;
+    } finally {
+      if (mounted) setState(() => _capturingLocation = false);
+    }
+  }
+
+  /// Always re-read GPS before first server create so late permission grants
+  /// and slow fixes are not frozen as 0,0 forever.
+  Future<bool> _ensureSubmissionLocationForSync() async {
+    if (_serverSubmissionId.isNotEmpty && _submissionLocation != null) {
+      return true;
+    }
+    final ok = await _refreshSubmissionLocation(force: true);
+    if (ok) return true;
+    if (!mounted) return false;
+    showAppMessage(
+      context,
+      _locationError.isEmpty
+          ? 'Location is required. Allow location access and try again.'
+          : _locationError,
+      error: true,
+    );
+    return false;
   }
 
   void _setAnswer(String fieldId, dynamic value) {
@@ -125,13 +157,17 @@ void didChangeDependencies() {
   Future<LocalDraft> _persist({required bool submit}) async {
     final state = AppScope.of(context);
     final now = DateTime.now();
+    final answers = Map<String, dynamic>.from(_answers);
+    if (_submissionLocation != null) {
+      answers[submissionLocationAnswerKey] = _submissionLocation!.toAnswerMap();
+    }
     final draft = LocalDraft(
       id: _draftId.isEmpty ? const Uuid().v4() : _draftId,
       projectId: state.selectedProject!.projectId,
       formId: widget.form.formId,
       formName: _survey?.formName ?? widget.form.formName,
       surveyJson: _survey?.surveyJson ?? '',
-      answers: _answers,
+      answers: answers,
       media: _media,
       serverSubmissionId: _serverSubmissionId,
       syncState: DraftSyncState.readyToSync,
@@ -151,6 +187,16 @@ void didChangeDependencies() {
     setState(() => _saving = true);
     final state = AppScope.of(context);
     try {
+      // Capture/retry GPS before first server create (late allow + slow fix).
+      if (_serverSubmissionId.isEmpty && await state.sync.hasConnection()) {
+        final ready = await _ensureSubmissionLocationForSync();
+        if (!ready) {
+          await _persist(submit: false);
+          await state.refreshBadges();
+          state.bumpLists();
+          return;
+        }
+      }
       var draft = await _persist(submit: false);
       if (await state.sync.hasConnection()) {
         draft = await state.sync.syncOne(draft);
@@ -161,8 +207,11 @@ void didChangeDependencies() {
         showAppMessage(context, 'Draft saved offline and queued for synchronisation.');
       }
       await state.refreshBadges();
+      state.bumpLists();
     } catch (error) {
-      if (mounted) showAppMessage(context, 'Draft saved locally. Sync failed: $error', error: true);
+      if (mounted) {
+        showAppMessage(context, 'Draft saved locally. Sync failed: $error', error: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -186,23 +235,37 @@ void didChangeDependencies() {
     setState(() => _saving = true);
     final state = AppScope.of(context);
     try {
+      if (_serverSubmissionId.isEmpty && await state.sync.hasConnection()) {
+        final ready = await _ensureSubmissionLocationForSync();
+        if (!ready) {
+          await _persist(submit: true);
+          await state.refreshBadges();
+          state.bumpLists();
+          return;
+        }
+      }
       final draft = await _persist(submit: true);
       if (await state.sync.hasConnection()) {
         await state.sync.syncOne(draft);
         await state.database.deleteDraft(draft.id);
         await state.refreshBadges();
+        state.bumpLists();
         if (mounted) {
           showAppMessage(context, 'Form submitted for Quality Checker review.');
           Navigator.pop(context, true);
         }
       } else {
+        await state.refreshBadges();
+        state.bumpLists();
         if (mounted) {
           showAppMessage(context, 'No internet. Submission is safely queued and will sync later.');
           Navigator.pop(context, true);
         }
       }
     } catch (error) {
-      if (mounted) showAppMessage(context, 'Submission queued, but sync failed: $error', error: true);
+      if (mounted) {
+        showAppMessage(context, 'Submission queued, but sync failed: $error', error: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -222,6 +285,58 @@ void didChangeDependencies() {
       return;
     }
     setState(() => _pageIndex++);
+  }
+
+  Widget _buildLocationBanner() {
+    final location = _submissionLocation;
+    final String title;
+    final Color tone;
+    if (_capturingLocation) {
+      title = 'Getting GPS location…';
+      tone = Colors.blueGrey.shade700;
+    } else if (location != null) {
+      title =
+          'Location ${location.latitude.toStringAsFixed(5)}, ${location.longitude.toStringAsFixed(5)}';
+      tone = const Color(0xFF0F6A46);
+    } else if (_locationError.isNotEmpty) {
+      title = _locationError;
+      tone = const Color(0xFFB42318);
+    } else {
+      title = 'Location not captured yet';
+      tone = Colors.blueGrey.shade700;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F7FA),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5EAF0)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.my_location, size: 20, color: tone),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                color: tone,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _capturingLocation || _saving
+                ? null
+                : () => unawaited(_refreshSubmissionLocation(force: true)),
+            child: Text(_capturingLocation ? '…' : 'Refresh'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -245,7 +360,9 @@ void didChangeDependencies() {
         .map((field) => (field, runtimeState(field, _answers)))
         .where((item) => !item.$2.hidden)
         .toList();
-    final answerable = schema.allFields.where((field) => !field.isLayout && !runtimeState(field, _answers).hidden).toList();
+    final answerable = schema.allFields
+        .where((field) => !field.isLayout && !runtimeState(field, _answers).hidden)
+        .toList();
     final answered = answerable.where((field) => valuePresent(_answers[field.id])).length;
     final progress = answerable.isEmpty ? 0.0 : answered / answerable.length;
 
@@ -277,7 +394,8 @@ void didChangeDependencies() {
                     const SizedBox(height: 6),
                     Text(page.description, style: TextStyle(color: Colors.blueGrey.shade600)),
                   ],
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+                  _buildLocationBanner(),
                   ...visible.map(
                     (item) => DynamicSurveyField(
                       key: ValueKey(item.$1.id),
@@ -305,7 +423,9 @@ void didChangeDependencies() {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _pageIndex == 0 || _saving ? null : () => setState(() => _pageIndex--),
+                    onPressed: _pageIndex == 0 || _saving
+                        ? null
+                        : () => setState(() => _pageIndex--),
                     icon: const Icon(Icons.arrow_back),
                     label: const Text('Back'),
                   ),
@@ -322,7 +442,11 @@ void didChangeDependencies() {
                       : FilledButton.icon(
                           onPressed: _saving ? null : _submit,
                           icon: _saving
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
                               : const Icon(Icons.send_outlined),
                           label: Text(_saving ? 'Working...' : 'Submit'),
                         ),

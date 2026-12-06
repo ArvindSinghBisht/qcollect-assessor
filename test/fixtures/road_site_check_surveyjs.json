@@ -1,0 +1,43 @@
+{
+    "title": "Road Site Check",
+    "pages": [
+        {
+            "name": "page1",
+            "elements": [
+                {
+                    "type": "text",
+                    "name": "site_name",
+                    "title": "Site name",
+                    "isRequired": true
+                },
+                {
+                    "type": "comment",
+                    "name": "notes",
+                    "title": "Notes"
+                },
+                {
+                    "type": "radiogroup",
+                    "name": "condition",
+                    "title": "Road condition",
+                    "choices": [
+                        "Good",
+                        "Fair",
+                        "Poor"
+                    ],
+                    "isRequired": true
+                },
+                {
+                    "type": "dropdown",
+                    "name": "weather",
+                    "title": "Weather",
+                    "choices": [
+                        "Clear",
+                        "Rain",
+                        "Cloudy"
+                    ],
+                    "isRequired": false
+                }
+            ]
+        }
+    ]
+}

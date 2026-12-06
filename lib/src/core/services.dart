@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:qcollect_assessor/src/core/api_client.dart';
 import 'package:qcollect_assessor/src/core/local_database.dart';
+import 'package:qcollect_assessor/src/core/location_capture.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
 
 class AuthService {
@@ -343,6 +344,11 @@ class SyncService {
       var submissionId = draft.serverSubmissionId;
       if (submissionId.isEmpty) {
         final location = _bestLocation(draft);
+        if (location == null) {
+          throw Exception(
+            'Location is required before syncing. Allow location access and save again.',
+          );
+        }
         final submission = await submissions.createSubmission(
           formId: draft.formId,
           projectId: draft.projectId,
@@ -415,22 +421,20 @@ class SyncService {
     }
   }
 
-  (double, double) _bestLocation(LocalDraft draft) {
+  (double, double)? _bestLocation(LocalDraft draft) {
     for (final media in draft.media) {
-      if (media.latitude != null && media.longitude != null) {
+      if (media.latitude != null &&
+          media.longitude != null &&
+          !(media.latitude == 0 && media.longitude == 0)) {
         return (media.latitude!, media.longitude!);
       }
     }
-    for (final value in draft.answers.values) {
-      if (value is Map) {
-        final latitude = double.tryParse('${value['latitude'] ?? ''}');
-        final longitude = double.tryParse('${value['longitude'] ?? ''}');
-        if (latitude != null && longitude != null) {
-          return (latitude, longitude);
-        }
-      }
+
+    final fromAnswers = locationFromAnswers(draft.answers);
+    if (fromAnswers != null) {
+      return (fromAnswers.latitude, fromAnswers.longitude);
     }
-    return (0, 0);
+    return null;
   }
 
   dynamic _sanitise(dynamic value) {

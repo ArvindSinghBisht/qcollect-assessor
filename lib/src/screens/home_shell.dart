@@ -73,7 +73,13 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(index: _index, children: _pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (value) => setState(() => _index = value),
+        onDestinationSelected: (value) {
+          setState(() => _index = value);
+          // Drafts (1) and History (2) must re-fetch from API when focused.
+          if (value == 1 || value == 2) {
+            state.bumpLists();
+          }
+        },
         destinations: [
           const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
