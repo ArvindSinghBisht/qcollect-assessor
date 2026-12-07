@@ -112,13 +112,27 @@ class SubmissionService {
     required String projectId,
     required LocalMedia media,
   }) async {
-    final file = File(media.path);
-    if (!await file.exists()) {
+    final mime = media.mimeType.toLowerCase();
+    if (mime.isNotEmpty && !mime.startsWith('image/')) {
+      // Backend /photos → Cloudinary accepts images only.
+      throw const ApiException('Only image files can be uploaded as evidence.');
+    }
+    List<int> bytes;
+    if (media.bytes != null && media.bytes!.isNotEmpty) {
+      bytes = media.bytes!;
+    } else if (media.path.isNotEmpty) {
+      final file = File(media.path);
+      if (!await file.exists()) {
+        throw ApiException('Local file is missing: ${media.fileName}');
+      }
+      bytes = await file.readAsBytes();
+    } else {
       throw ApiException('Local file is missing: ${media.fileName}');
     }
     await api.uploadFile(
       path: '/submissions/$submissionId/photos',
-      file: file,
+      bytes: bytes,
+      fileName: media.fileName,
       latitude: media.latitude ?? 0,
       longitude: media.longitude ?? 0,
       projectId: projectId,

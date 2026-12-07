@@ -35,4 +35,34 @@ void main() {
     expect(validateField(field, {'count': '5'}), isNull);
     expect(validateField(field, {'count': '11'}), isNotNull);
   });
+
+  test('file upload accepts mime wildcards like image/*', () {
+    final field = SurveyField.fromJson({
+      'id': 'extra_file',
+      'type': 'File upload',
+      'label': 'Extra evidence file',
+      'allowedFileTypes': ['image/*', 'application/pdf'],
+      'maxFileSizeMB': 5,
+    });
+    expect(
+      validateField(field, {
+        'extra_file': {
+          'fileName': 'site.jpg',
+          'fileType': 'image/jpeg',
+          'size': 1200,
+        },
+      }),
+      isNull,
+    );
+    expect(
+      validateField(field, {
+        'extra_file': {
+          'fileName': 'notes.txt',
+          'fileType': 'text/plain',
+          'size': 20,
+        },
+      }),
+      isNotNull,
+    );
+  });
 }
