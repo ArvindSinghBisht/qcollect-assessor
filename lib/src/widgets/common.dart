@@ -151,13 +151,32 @@ String formatDate(DateTime? value) {
   return DateFormat('dd MMM yyyy, hh:mm a').format(value.toLocal());
 }
 
-void showAppMessage(BuildContext context, String message, {bool error = false}) {
+void showAppMessage(
+  BuildContext context,
+  String message, {
+  bool error = false,
+  bool success = false,
+  Duration? duration,
+}) {
+  final cleaned = stripExceptionPrefix(message);
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(message),
-      backgroundColor: error ? Colors.red.shade700 : null,
+      content: Text(cleaned),
+      backgroundColor: error
+          ? Colors.red.shade700
+          : success
+              ? const Color(0xFF0F6A46)
+              : null,
       behavior: SnackBarBehavior.floating,
+      duration: duration ??
+          Duration(seconds: success || error ? 4 : 3),
     ),
   );
+}
+
+/// Strip Dart's default `Exception: ` / `Error: ` prefix from stringified errors.
+String stripExceptionPrefix(String message) {
+  final trimmed = message.trim();
+  return trimmed.replaceFirst(RegExp(r'^(Exception|Error):\s*'), '');
 }

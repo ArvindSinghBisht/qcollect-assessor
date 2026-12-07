@@ -43,6 +43,10 @@ class AppState extends ChangeNotifier {
   int unreadNotifications = 0;
   /// Bumped after submit/sync/tab focus so History and Drafts reload from API.
   int listEpoch = 0;
+  /// Home shell tab index requested after flows like submit → History.
+  int? requestedHomeTab;
+  /// Bumped with [requestHomeTab] so [HomeShell] can switch tabs.
+  int homeTabRequestEpoch = 0;
 
   bool get isLoggedIn => session != null && session!.accessToken.isNotEmpty;
   bool get needsProjectSelection => isLoggedIn && selectedProject == null;
@@ -152,6 +156,13 @@ class AppState extends ChangeNotifier {
 
   void bumpLists() {
     listEpoch += 1;
+    notifyListeners();
+  }
+
+  /// Ask [HomeShell] to select a bottom-nav tab (0 Forms … 4 Settings).
+  void requestHomeTab(int index) {
+    requestedHomeTab = index;
+    homeTabRequestEpoch += 1;
     notifyListeners();
   }
 

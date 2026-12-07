@@ -176,7 +176,7 @@ class SubmissionSummary {
 
   factory SubmissionSummary.fromJson(Map<String, dynamic> json) {
     return SubmissionSummary(
-      id: '${json['id'] ?? ''}',
+      id: '${json['id'] ?? json['submissionId'] ?? ''}',
       formId: '${json['formId'] ?? ''}',
       formName: '${json['formName'] ?? ''}',
       accessorId: '${json['accessorId'] ?? ''}',

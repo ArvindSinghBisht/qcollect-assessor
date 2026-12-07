@@ -345,7 +345,7 @@ class SyncService {
       if (submissionId.isEmpty) {
         final location = _bestLocation(draft);
         if (location == null) {
-          throw Exception(
+          throw const LocationCaptureException(
             'Location is required before syncing. Allow location access and save again.',
           );
         }
