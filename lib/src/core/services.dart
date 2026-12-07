@@ -107,7 +107,7 @@ class SubmissionService {
     );
   }
 
-  Future<void> uploadMedia({
+  Future<SubmissionPhoto> uploadMedia({
     required String submissionId,
     required String projectId,
     required LocalMedia media,
@@ -129,7 +129,7 @@ class SubmissionService {
     } else {
       throw ApiException('Local file is missing: ${media.fileName}');
     }
-    await api.uploadFile(
+    final raw = await api.uploadFile(
       path: '/submissions/$submissionId/photos',
       bytes: bytes,
       fileName: media.fileName,
@@ -137,6 +137,23 @@ class SubmissionService {
       longitude: media.longitude ?? 0,
       projectId: projectId,
     );
+    return SubmissionPhoto.fromJson(asMap(raw));
+  }
+
+  Future<void> deletePhoto({
+    required String photoId,
+    required String projectId,
+  }) async {
+    final id = photoId.trim();
+    if (id.isEmpty) return;
+    try {
+      await api.delete(
+        '/photos/$id',
+        options: api.projectOptions(projectId),
+      );
+    } catch (_) {
+      // Best-effort: hydrate/history still prefer answer photoIds.
+    }
   }
 
   Future<SubmissionSummary> submit({
@@ -391,18 +408,48 @@ class SyncService {
       );
 
       final uploadedMedia = <LocalMedia>[];
+      var answers = Map<String, dynamic>.from(draft.answers);
       for (final media in draft.media) {
+        var next = media;
         if (!media.uploaded) {
-          await submissions.uploadMedia(
+          final previousPhotoId = _answerPhotoId(answers, media.fieldId) ??
+              media.replacesPhotoId;
+          final uploaded = await submissions.uploadMedia(
             submissionId: submissionId,
             projectId: draft.projectId,
             media: media,
           );
+          next = media.copyWith(
+            uploaded: true,
+            photoId: uploaded.id,
+          );
+          answers = _answersWithPhoto(
+            answers,
+            fieldId: media.fieldId,
+            photo: uploaded,
+            fileName: media.fileName,
+            mimeType: media.mimeType,
+            sizeBytes: media.sizeBytes,
+            latitude: media.latitude,
+            longitude: media.longitude,
+          );
+          draft = draft.copyWith(answers: answers);
+          if (previousPhotoId != null &&
+              previousPhotoId.isNotEmpty &&
+              previousPhotoId != uploaded.id) {
+            await submissions.deletePhoto(
+              photoId: previousPhotoId,
+              projectId: draft.projectId,
+            );
+          }
+        } else {
+          next = media.copyWith(uploaded: true);
         }
-        uploadedMedia.add(media.copyWith(uploaded: true));
+        uploadedMedia.add(next);
         draft = draft.copyWith(
           media: uploadedMedia +
               draft.media.skip(uploadedMedia.length).toList(),
+          answers: answers,
           updatedAt: DateTime.now(),
         );
         await database.saveDraft(draft);
@@ -415,9 +462,23 @@ class SyncService {
         );
       }
 
+      // Persist answersJson again once photoIds are known.
+      await submissions.saveAnswers(
+        submissionId: submissionId,
+        projectId: draft.projectId,
+        answersJson: jsonEncode({
+          'answers': _sanitise(answers),
+          'schemaVersion': _schemaVersion(draft.surveyJson),
+          'savedAt': DateTime.now().toIso8601String(),
+          if (draft.submitWhenSynced)
+            'submittedAt': DateTime.now().toIso8601String(),
+        }),
+      );
+
       draft = draft.copyWith(
         serverSubmissionId: submissionId,
         media: uploadedMedia,
+        answers: answers,
         syncState: DraftSyncState.synced,
         error: '',
         updatedAt: DateTime.now(),
@@ -433,6 +494,42 @@ class SyncService {
       await database.saveDraft(draft);
       rethrow;
     }
+  }
+
+  String? _answerPhotoId(Map<String, dynamic> answers, String fieldId) {
+    final value = answers[fieldId];
+    if (value is Map) {
+      final id = '${value['photoId'] ?? value['id'] ?? ''}'.trim();
+      return id.isEmpty ? null : id;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _answersWithPhoto(
+    Map<String, dynamic> answers, {
+    required String fieldId,
+    required SubmissionPhoto photo,
+    required String fileName,
+    required String mimeType,
+    required int sizeBytes,
+    double? latitude,
+    double? longitude,
+  }) {
+    final existing = answers[fieldId];
+    final map = existing is Map
+        ? Map<String, dynamic>.from(existing)
+        : <String, dynamic>{};
+    map['fileName'] = fileName.isNotEmpty ? fileName : photo.fileName;
+    map['fileType'] = mimeType;
+    map['size'] = sizeBytes;
+    if (photo.id.isNotEmpty) map['photoId'] = photo.id;
+    if (photo.fileUrl.isNotEmpty) {
+      map['url'] = photo.fileUrl;
+      map['photoUrl'] = photo.fileUrl;
+    }
+    if (latitude != null) map['latitude'] = latitude;
+    if (longitude != null) map['longitude'] = longitude;
+    return {...answers, fieldId: map};
   }
 
   (double, double)? _bestLocation(LocalDraft draft) {

@@ -81,6 +81,7 @@ class _SubmissionDetailScreenState extends State<SubmissionDetailScreen> {
             final bundle = snapshot.data!;
             final schema = SurveySchema.fromJsonString(bundle.survey.surveyJson);
             final answers = _parseAnswers(bundle.survey.answersJson);
+            final photos = _photosForAnswers(bundle.photos, answers);
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
               children: [
@@ -152,14 +153,14 @@ class _SubmissionDetailScreenState extends State<SubmissionDetailScreen> {
                         ),
                   ],
                 ),
-                if (bundle.photos.isNotEmpty) ...[
+                if (photos.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   Text(
                     'Uploaded evidence',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
                   ),
                   const SizedBox(height: 10),
-                  ...bundle.photos.map(
+                  ...photos.map(
                     (photo) => Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       clipBehavior: Clip.antiAlias,
@@ -209,6 +210,33 @@ class _SubmissionDetailScreenState extends State<SubmissionDetailScreen> {
     } catch (_) {
       return <String, dynamic>{};
     }
+  }
+
+  /// Prefer photos referenced by answers (photoId / fileName) so retake orphans
+  /// do not clutter History when DELETE soft-delete lags.
+  List<SubmissionPhoto> _photosForAnswers(
+    List<SubmissionPhoto> photos,
+    Map<String, dynamic> answers,
+  ) {
+    final ids = <String>{};
+    final names = <String>{};
+    for (final value in answers.values) {
+      if (value is! Map) continue;
+      final id = '${value['photoId'] ?? value['id'] ?? ''}'.trim();
+      if (id.isNotEmpty) ids.add(id);
+      final name = '${value['fileName'] ?? ''}'.trim();
+      if (name.isNotEmpty) names.add(name);
+    }
+    if (ids.isEmpty && names.isEmpty) return photos;
+    final filtered = photos.where((photo) {
+      if (ids.contains(photo.id)) return true;
+      if (names.contains(photo.fileName)) return true;
+      return names.any(
+        (name) =>
+            photo.fileName.endsWith(name) || name.endsWith(photo.fileName),
+      );
+    }).toList();
+    return filtered.isEmpty ? photos : filtered;
   }
 
 }

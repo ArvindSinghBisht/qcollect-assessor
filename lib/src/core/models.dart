@@ -324,6 +324,8 @@ class LocalMedia {
     this.latitude,
     this.longitude,
     this.uploaded = false,
+    this.photoId,
+    this.replacesPhotoId,
   });
 
   final String fieldId;
@@ -339,7 +341,19 @@ class LocalMedia {
   final double? longitude;
   final bool uploaded;
 
-  LocalMedia copyWith({bool? uploaded, Uint8List? bytes}) => LocalMedia(
+  /// Server photo id after upload (used for hydrate + replace-on-retake).
+  final String? photoId;
+
+  /// Previous server photo id this retake should replace/delete on sync.
+  final String? replacesPhotoId;
+
+  LocalMedia copyWith({
+    bool? uploaded,
+    Uint8List? bytes,
+    String? photoId,
+    String? replacesPhotoId,
+  }) =>
+      LocalMedia(
         fieldId: fieldId,
         path: path,
         fileName: fileName,
@@ -349,6 +363,8 @@ class LocalMedia {
         latitude: latitude,
         longitude: longitude,
         uploaded: uploaded ?? this.uploaded,
+        photoId: photoId ?? this.photoId,
+        replacesPhotoId: replacesPhotoId ?? this.replacesPhotoId,
       );
 
   factory LocalMedia.fromJson(Map<String, dynamic> json) {
@@ -361,6 +377,8 @@ class LocalMedia {
         bytes = null;
       }
     }
+    final photoId = '${json['photoId'] ?? ''}'.trim();
+    final replaces = '${json['replacesPhotoId'] ?? ''}'.trim();
     return LocalMedia(
       fieldId: '${json['fieldId'] ?? ''}',
       path: '${json['path'] ?? ''}',
@@ -371,6 +389,8 @@ class LocalMedia {
       latitude: double.tryParse('${json['latitude'] ?? ''}'),
       longitude: double.tryParse('${json['longitude'] ?? ''}'),
       uploaded: json['uploaded'] == true,
+      photoId: photoId.isEmpty ? null : photoId,
+      replacesPhotoId: replaces.isEmpty ? null : replaces,
     );
   }
 
@@ -384,6 +404,9 @@ class LocalMedia {
       'latitude': latitude,
       'longitude': longitude,
       'uploaded': uploaded,
+      if (photoId != null && photoId!.isNotEmpty) 'photoId': photoId,
+      if (replacesPhotoId != null && replacesPhotoId!.isNotEmpty)
+        'replacesPhotoId': replacesPhotoId,
     };
     // Cap persisted preview payload (~1.5MB raw) so draft JSON stays usable.
     final payload = bytes;
@@ -440,6 +463,7 @@ class LocalDraft {
     DraftSyncState? syncState,
     bool? submitWhenSynced,
     List<LocalMedia>? media,
+    Map<String, dynamic>? answers,
     String? error,
     DateTime? updatedAt,
   }) =>
@@ -449,7 +473,7 @@ class LocalDraft {
         formId: formId,
         formName: formName,
         surveyJson: surveyJson,
-        answers: answers,
+        answers: answers ?? this.answers,
         media: media ?? this.media,
         serverSubmissionId: serverSubmissionId ?? this.serverSubmissionId,
         syncState: syncState ?? this.syncState,

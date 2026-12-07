@@ -117,24 +117,36 @@ class _FormFillScreenState extends State<FormFillScreen> {
               )
               .toList();
 
-      for (var index = 0; index < photos.length; index++) {
-        final photo = photos[index];
-        SurveyField? field;
-        for (final candidate in photoFields) {
-          final value = nextAnswers[candidate.id];
-          if (value is Map) {
+      final photosById = {
+        for (final photo in photos)
+          if (photo.id.isNotEmpty) photo.id: photo,
+      };
+      final claimed = <String>{};
+
+      for (final field in photoFields) {
+        final value = nextAnswers[field.id];
+        SubmissionPhoto? photo;
+        if (value is Map) {
+          final photoId = '${value['photoId'] ?? value['id'] ?? ''}'.trim();
+          if (photoId.isNotEmpty && photosById.containsKey(photoId)) {
+            photo = photosById[photoId];
+          } else {
             final name = '${value['fileName'] ?? ''}'.trim();
-            if (name.isNotEmpty &&
-                (name == photo.fileName ||
-                    name.endsWith(photo.fileName) ||
-                    photo.fileName.endsWith(name))) {
-              field = candidate;
-              break;
+            if (name.isNotEmpty) {
+              for (final candidate in photos) {
+                if (claimed.contains(candidate.id)) continue;
+                if (candidate.fileName == name ||
+                    candidate.fileName.endsWith(name) ||
+                    name.endsWith(candidate.fileName)) {
+                  photo = candidate;
+                  break;
+                }
+              }
             }
           }
         }
-        field ??= index < photoFields.length ? photoFields[index] : null;
-        if (field == null) continue;
+        if (photo == null) continue;
+        claimed.add(photo.id);
 
         final existing = nextAnswers[field.id];
         final map = existing is Map
@@ -147,6 +159,9 @@ class _FormFillScreenState extends State<FormFillScreen> {
           map['photoUrl'] = photo.fileUrl;
         }
         if (photo.id.isNotEmpty) map['photoId'] = photo.id;
+        if ('${map['fileName'] ?? ''}'.trim().isEmpty) {
+          map['fileName'] = photo.fileName;
+        }
         nextAnswers[field.id] = map;
 
         Uint8List? previewBytes;
@@ -166,7 +181,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
           previewBytes = null;
         }
 
-        nextMedia.removeWhere((item) => item.fieldId == field!.id);
+        nextMedia.removeWhere((item) => item.fieldId == field.id);
         nextMedia.add(
           LocalMedia(
             fieldId: field.id,
@@ -176,6 +191,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
             sizeBytes: previewBytes?.length ?? 0,
             bytes: previewBytes,
             uploaded: true,
+            photoId: photo.id,
             latitude: photo.latitude,
             longitude: photo.longitude,
           ),
@@ -260,10 +276,28 @@ class _FormFillScreenState extends State<FormFillScreen> {
   }
 
   void _setMedia(LocalMedia media) {
+    LocalMedia? previous;
+    for (final item in _media) {
+      if (item.fieldId == media.fieldId) {
+        previous = item;
+        break;
+      }
+    }
+    String? previousPhotoId = previous?.photoId;
+    final answer = _answers[media.fieldId];
+    if ((previousPhotoId == null || previousPhotoId.isEmpty) && answer is Map) {
+      final fromAnswer = '${answer['photoId'] ?? answer['id'] ?? ''}'.trim();
+      if (fromAnswer.isNotEmpty) previousPhotoId = fromAnswer;
+    }
+    final next = (previousPhotoId != null &&
+            previousPhotoId.isNotEmpty &&
+            previousPhotoId != media.photoId)
+        ? media.copyWith(replacesPhotoId: previousPhotoId, uploaded: false)
+        : media.copyWith(uploaded: false);
     setState(() {
       _media = [
         ..._media.where((item) => item.fieldId != media.fieldId),
-        media,
+        next,
       ];
     });
   }
