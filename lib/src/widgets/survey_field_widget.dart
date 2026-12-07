@@ -432,6 +432,9 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     final map = widget.value is Map ? widget.value as Map : const {};
     final path = '${map['_localPath'] ?? ''}';
     final hasPhoto = _hasLocalPreview(path);
+    final fileName = '${map['fileName'] ?? ''}'.trim();
+    final remoteUrl = '${map['url'] ?? map['photoUrl'] ?? map['fileUrl'] ?? map['previewUrl'] ?? ''}'.trim();
+    final hasAttachedMeta = fileName.isNotEmpty || remoteUrl.isNotEmpty;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -443,24 +446,34 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
                 borderRadius: BorderRadius.circular(14),
                 child: _localPreviewImage(path: path, height: 210, fit: BoxFit.cover),
               )
+            else if (remoteUrl.startsWith('http'))
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.network(
+                  remoteUrl,
+                  height: 210,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _photoPlaceholder(
+                    title: fileName.isEmpty ? 'Photo attached' : fileName,
+                    subtitle: 'Preview unavailable — retake or rechoose from gallery',
+                  ),
+                ),
+              )
+            else if (hasAttachedMeta)
+              _photoPlaceholder(
+                title: fileName.isEmpty ? 'Photo attached' : fileName,
+                subtitle: 'Preview unavailable after resume — retake to refresh',
+              )
             else
-              Container(
-                height: 150,
-                decoration: BoxDecoration(
-                  color: Colors.blueGrey.shade50,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                alignment: Alignment.center,
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [Icon(Icons.add_a_photo_outlined, size: 38), SizedBox(height: 8), Text('No photo captured')],
-                ),
+              _photoPlaceholder(
+                title: 'No photo captured',
+                subtitle: null,
               ),
             const SizedBox(height: 12),
             FilledButton.tonalIcon(
               onPressed: widget.readOnly || _capturing ? null : () => _capturePhoto(field),
               icon: const Icon(Icons.camera_alt_outlined),
-              label: Text(hasPhoto ? 'Retake photo' : 'Open camera'),
+              label: Text(hasPhoto || hasAttachedMeta ? 'Retake photo' : 'Open camera'),
             ),
             if (field.allowGalleryUpload && !field.requireCameraOnly) ...[
               const SizedBox(height: 8),
@@ -475,6 +488,39 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
               Text(
                 'Geotag: ${map['latitude']}, ${map['longitude']} · ±${map['accuracy'] ?? '-'} m',
                 style: TextStyle(fontSize: 12, color: Colors.green.shade700),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _photoPlaceholder({required String title, String? subtitle}) {
+    return Container(
+      height: 150,
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.shade50,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      alignment: Alignment.center,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              title == 'No photo captured' ? Icons.add_a_photo_outlined : Icons.image_outlined,
+              size: 38,
+            ),
+            const SizedBox(height: 8),
+            Text(title, textAlign: TextAlign.center),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade600),
               ),
             ],
           ],
