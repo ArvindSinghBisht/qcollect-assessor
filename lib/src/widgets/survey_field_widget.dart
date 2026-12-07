@@ -21,6 +21,7 @@ class DynamicSurveyField extends StatefulWidget {
     required this.readOnly,
     required this.onChanged,
     required this.onMedia,
+    this.previewBytes,
   });
 
   final SurveyField field;
@@ -29,6 +30,7 @@ class DynamicSurveyField extends StatefulWidget {
   final bool readOnly;
   final ValueChanged<dynamic> onChanged;
   final ValueChanged<LocalMedia> onMedia;
+  final Uint8List? previewBytes;
 
   @override
   State<DynamicSurveyField> createState() => _DynamicSurveyFieldState();
@@ -44,6 +46,7 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: _textValue(widget.value));
+    _localBytes = widget.previewBytes;
   }
 
   @override
@@ -52,6 +55,11 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     final next = _textValue(widget.value);
     if (_controller.text != next && !_controller.selection.isValid) {
       _controller.text = next;
+    }
+    if (widget.previewBytes != null &&
+        widget.previewBytes != oldWidget.previewBytes &&
+        (_localBytes == null || _localBytes!.isEmpty)) {
+      _localBytes = widget.previewBytes;
     }
   }
 
@@ -462,7 +470,9 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
             else if (hasAttachedMeta)
               _photoPlaceholder(
                 title: fileName.isEmpty ? 'Photo attached' : fileName,
-                subtitle: 'Preview unavailable after resume — retake to refresh',
+                subtitle: remoteUrl.isNotEmpty
+                    ? 'Preview unavailable — retake or rechoose from gallery'
+                    : 'Attached from draft — retake only if you need a new photo',
               )
             else
               _photoPlaceholder(

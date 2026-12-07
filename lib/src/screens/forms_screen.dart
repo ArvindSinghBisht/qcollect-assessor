@@ -14,6 +14,7 @@ class FormsScreen extends StatefulWidget {
 class _FormsScreenState extends State<FormsScreen> {
   Future<List<AssignedForm>>? _forms;
   Future<AccessorDashboard>? _dashboard;
+  String _query = '';
 
   @override
   void didChangeDependencies() {
@@ -129,6 +130,16 @@ class _FormsScreenState extends State<FormsScreen> {
             },
           ),
           const SizedBox(height: 16),
+          TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Search forms',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
+          ),
+          const SizedBox(height: 16),
           FutureBuilder<List<AssignedForm>>(
             future: _forms,
             builder: (context, snapshot) {
@@ -141,12 +152,25 @@ class _FormsScreenState extends State<FormsScreen> {
               if (snapshot.hasError) {
                 return ErrorView(message: '${snapshot.error}', onRetry: _refresh);
               }
-              final forms = snapshot.data ?? const [];
-              if (forms.isEmpty) {
+              final forms = (snapshot.data ?? const <AssignedForm>[])
+                  .where(
+                    (form) =>
+                        _query.isEmpty ||
+                        form.formName.toLowerCase().contains(_query),
+                  )
+                  .toList();
+              if ((snapshot.data ?? const []).isEmpty) {
                 return const EmptyState(
                   icon: Icons.assignment_late_outlined,
                   title: 'No assigned forms',
                   message: 'Published forms assigned to this project will appear here.',
+                );
+              }
+              if (forms.isEmpty) {
+                return const EmptyState(
+                  icon: Icons.search_off_outlined,
+                  title: 'No matching forms',
+                  message: 'Try a different search term.',
                 );
               }
               return Column(

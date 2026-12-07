@@ -110,8 +110,14 @@ class _SubmissionsScreenState extends State<SubmissionsScreen>
             );
           }
           final all = snapshot.data ?? const <_HistoryRow>[];
+          // Default ALL excludes server drafts so History stats stay meaningful.
           final values = _filter == 'ALL'
               ? all
+                  .where(
+                    (item) =>
+                        item.submission.status.toUpperCase() != 'DRAFT',
+                  )
+                  .toList()
               : all
                   .where(
                     (item) =>
@@ -124,18 +130,19 @@ class _SubmissionsScreenState extends State<SubmissionsScreen>
               const AppPageHeader(
                 title: 'Submission history',
                 subtitle:
-                    'Track forms sent for quality checking and their current status.',
+                    'Track forms sent for quality checking and their current status. Drafts stay on the Drafts tab unless you filter them here.',
               ),
               const SizedBox(height: 16),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(right: 24),
                 child: Row(
                   children: [
                     'ALL',
-                    'DRAFT',
                     'SUBMITTED',
                     'APPROVED',
                     'REJECTED',
+                    'DRAFT',
                   ]
                       .map(
                         (status) => Padding(

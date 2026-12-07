@@ -332,46 +332,68 @@ class LocalMedia {
   final String mimeType;
   final int sizeBytes;
 
-  /// In-memory payload for platforms (e.g. web) without durable local paths.
-  /// Not persisted to SQLite JSON — kept only while the draft object is in memory.
+  /// Preview/upload payload. On web (no durable local paths) this is also
+  /// persisted as base64 in draft JSON so resume can restore the thumbnail.
   final Uint8List? bytes;
   final double? latitude;
   final double? longitude;
   final bool uploaded;
 
-  LocalMedia copyWith({bool? uploaded}) => LocalMedia(
+  LocalMedia copyWith({bool? uploaded, Uint8List? bytes}) => LocalMedia(
         fieldId: fieldId,
         path: path,
         fileName: fileName,
         mimeType: mimeType,
         sizeBytes: sizeBytes,
-        bytes: bytes,
+        bytes: bytes ?? this.bytes,
         latitude: latitude,
         longitude: longitude,
         uploaded: uploaded ?? this.uploaded,
       );
 
-  factory LocalMedia.fromJson(Map<String, dynamic> json) => LocalMedia(
-        fieldId: '${json['fieldId'] ?? ''}',
-        path: '${json['path'] ?? ''}',
-        fileName: '${json['fileName'] ?? ''}',
-        mimeType: '${json['mimeType'] ?? ''}',
-        sizeBytes: int.tryParse('${json['sizeBytes'] ?? 0}') ?? 0,
-        latitude: double.tryParse('${json['latitude'] ?? ''}'),
-        longitude: double.tryParse('${json['longitude'] ?? ''}'),
-        uploaded: json['uploaded'] == true,
-      );
+  factory LocalMedia.fromJson(Map<String, dynamic> json) {
+    Uint8List? bytes;
+    final encoded = '${json['bytesBase64'] ?? ''}'.trim();
+    if (encoded.isNotEmpty) {
+      try {
+        bytes = base64Decode(encoded);
+      } catch (_) {
+        bytes = null;
+      }
+    }
+    return LocalMedia(
+      fieldId: '${json['fieldId'] ?? ''}',
+      path: '${json['path'] ?? ''}',
+      fileName: '${json['fileName'] ?? ''}',
+      mimeType: '${json['mimeType'] ?? ''}',
+      sizeBytes: int.tryParse('${json['sizeBytes'] ?? 0}') ?? 0,
+      bytes: bytes,
+      latitude: double.tryParse('${json['latitude'] ?? ''}'),
+      longitude: double.tryParse('${json['longitude'] ?? ''}'),
+      uploaded: json['uploaded'] == true,
+    );
+  }
 
-  Map<String, dynamic> toJson() => {
-        'fieldId': fieldId,
-        'path': path,
-        'fileName': fileName,
-        'mimeType': mimeType,
-        'sizeBytes': sizeBytes,
-        'latitude': latitude,
-        'longitude': longitude,
-        'uploaded': uploaded,
-      };
+  Map<String, dynamic> toJson() {
+    final map = <String, dynamic>{
+      'fieldId': fieldId,
+      'path': path,
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'sizeBytes': sizeBytes,
+      'latitude': latitude,
+      'longitude': longitude,
+      'uploaded': uploaded,
+    };
+    // Cap persisted preview payload (~1.5MB raw) so draft JSON stays usable.
+    final payload = bytes;
+    if (payload != null &&
+        payload.isNotEmpty &&
+        payload.length <= 1500 * 1024) {
+      map['bytesBase64'] = base64Encode(payload);
+    }
+    return map;
+  }
 }
 
 enum DraftSyncState {
