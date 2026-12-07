@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:qcollect_assessor/src/app.dart';
+import 'package:qcollect_assessor/src/core/answer_display.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
 import 'package:qcollect_assessor/src/survey/survey_models.dart';
 import 'package:qcollect_assessor/src/widgets/common.dart';
@@ -146,7 +147,7 @@ class _SubmissionDetailScreenState extends State<SubmissionDetailScreen> {
                     ...page.fields.where((field) => !field.isLayout).map(
                           (field) => _AnswerCard(
                             label: field.label,
-                            value: _displayValue(answers[field.id]),
+                            value: displayAnswerValue(answers[field.id]),
                           ),
                         ),
                   ],
@@ -210,23 +211,6 @@ class _SubmissionDetailScreenState extends State<SubmissionDetailScreen> {
     }
   }
 
-  String _displayValue(dynamic value) {
-    if (value == null || value == '') return 'Not answered';
-    if (value is bool) return value ? 'Yes' : 'No';
-    if (value is List) {
-      if (value.isEmpty) return 'Not answered';
-      return value.map(_displayValue).join('\n');
-    }
-    if (value is Map) {
-      if (value.containsKey('latitude') && value.containsKey('longitude')) {
-        return '${value['latitude']}, ${value['longitude']}'
-            '${value['timestamp'] == null ? '' : '\n${value['timestamp']}'}';
-      }
-      if (value.containsKey('fileName')) return '${value['fileName']}';
-      return const JsonEncoder.withIndent('  ').convert(value);
-    }
-    return '$value';
-  }
 }
 
 class _DetailBundle {
