@@ -41,4 +41,12 @@ void main() {
     };
     expect(locationFromAnswers(answers), isNull);
   });
+
+  test('LocationCaptureException stringifies without Exception: prefix', () {
+    const error = LocationCaptureException(
+      'Location permission is blocked. Enable it in browser/site settings and try again.',
+    );
+    expect('$error', startsWith('Location permission is blocked'));
+    expect('$error', isNot(contains('Exception:')));
+  });
 }

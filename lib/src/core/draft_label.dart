@@ -70,6 +70,48 @@ String draftCardSubtitle({
   return '$site · Draft $shortId';
 }
 
+/// Stable key for soft-deduping a draft by form + site label.
+String? draftIdentityKey({required String formId, String? siteName}) {
+  final site = siteName?.trim().toLowerCase();
+  if (formId.isEmpty || site == null || site.isEmpty) return null;
+  return '$formId::$site';
+}
+
+/// Drop server DRAFT rows that already appear as a local device draft.
+///
+/// Matches by local `serverSubmissionId`, local draft `id`, and (when both
+/// sides have a site name) formId + siteName so a SYNCED device card and a
+/// SERVER card never list the same draft twice.
+List<SubmissionSummary> dedupeServerDrafts({
+  required List<LocalDraft> local,
+  required List<SubmissionSummary> server,
+  Map<String, String> localSiteNames = const {},
+  Map<String, String> serverSiteNames = const {},
+}) {
+  final claimedIds = <String>{};
+  final claimedKeys = <String>{};
+
+  for (final draft in local) {
+    if (draft.serverSubmissionId.isNotEmpty) {
+      claimedIds.add(draft.serverSubmissionId);
+    }
+    if (draft.id.isNotEmpty) {
+      claimedIds.add(draft.id);
+    }
+    final site = localSiteNames[draft.id] ?? siteNameFromAnswers(draft.answers);
+    final key = draftIdentityKey(formId: draft.formId, siteName: site);
+    if (key != null) claimedKeys.add(key);
+  }
+
+  return server.where((item) {
+    if (claimedIds.contains(item.id)) return false;
+    final site = serverSiteNames[item.id];
+    final key = draftIdentityKey(formId: item.formId, siteName: site);
+    if (key != null && claimedKeys.contains(key)) return false;
+    return true;
+  }).toList();
+}
+
 String? _stringify(dynamic value) {
   if (value == null) return null;
   if (value is String) {

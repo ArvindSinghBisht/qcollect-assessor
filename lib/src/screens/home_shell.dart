@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qcollect_assessor/src/app.dart';
+import 'package:qcollect_assessor/src/core/app_state.dart';
 import 'package:qcollect_assessor/src/screens/drafts_screen.dart';
 import 'package:qcollect_assessor/src/screens/forms_screen.dart';
 import 'package:qcollect_assessor/src/screens/notifications_screen.dart';
@@ -16,6 +17,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  int _seenTabRequestEpoch = 0;
 
   static const _pages = [
     FormsScreen(),
@@ -37,9 +39,25 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _applyPendingHomeTab(AppState state) {
+    if (state.homeTabRequestEpoch == _seenTabRequestEpoch) return;
+    _seenTabRequestEpoch = state.homeTabRequestEpoch;
+    final tab = state.requestedHomeTab;
+    if (tab == null || tab == _index) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _index = tab);
+      // Drafts (1) and History (2) must re-fetch from API when focused.
+      if (tab == 1 || tab == 2) {
+        state.bumpLists();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    _applyPendingHomeTab(state);
     final project = state.selectedProject!;
     return Scaffold(
       appBar: AppBar(

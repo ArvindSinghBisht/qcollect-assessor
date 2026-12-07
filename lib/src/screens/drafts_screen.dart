@@ -65,27 +65,28 @@ class _DraftsScreenState extends State<DraftsScreen>
         )
         .toList();
 
-    final localServerIds = local
-        .map((draft) => draft.serverSubmissionId)
-        .where((id) => id.isNotEmpty)
-        .toSet();
+    final siteNames = <String, String>{};
+    for (final draft in local) {
+      final site = siteNameFromAnswers(draft.answers);
+      if (site != null) siteNames[draft.id] = site;
+    }
 
     List<SubmissionSummary> server = const [];
     try {
       final mine = await state.submissions.getMySubmissions(projectId);
       server = mine
           .where((item) => item.status.toUpperCase() == 'DRAFT')
-          .where((item) => !localServerIds.contains(item.id))
           .toList();
     } catch (_) {
       server = const [];
     }
 
-    final siteNames = <String, String>{};
-    for (final draft in local) {
-      final site = siteNameFromAnswers(draft.answers);
-      if (site != null) siteNames[draft.id] = site;
-    }
+    // Id-only pass first so we avoid survey fetches for drafts already local.
+    server = dedupeServerDrafts(
+      local: local,
+      server: server,
+      localSiteNames: siteNames,
+    );
 
     if (server.isNotEmpty) {
       final lookups = await Future.wait(
@@ -104,12 +105,21 @@ class _DraftsScreenState extends State<DraftsScreen>
           }
         }),
       );
+      final serverSiteNames = <String, String>{};
       for (final entry in lookups) {
         final site = entry.value;
         if (site != null && site.isNotEmpty) {
+          serverSiteNames[entry.key] = site;
           siteNames[entry.key] = site;
         }
       }
+      // Soft dedupe by formId + siteName once labels are known.
+      server = dedupeServerDrafts(
+        local: local,
+        server: server,
+        localSiteNames: siteNames,
+        serverSiteNames: serverSiteNames,
+      );
     }
 
     return _DraftsBundle(

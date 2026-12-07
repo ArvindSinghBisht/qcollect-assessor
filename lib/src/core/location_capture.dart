@@ -1,5 +1,15 @@
 import 'package:geolocator/geolocator.dart';
 
+/// User-facing GPS/permission failure. [toString] is the clean message only
+/// (no `Exception:` prefix) so banners and snackbars can show it directly.
+class LocationCaptureException implements Exception {
+  const LocationCaptureException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Shared submission geotag helpers for Assessor fill/sync.
 class SubmissionLocation {
   const SubmissionLocation({
@@ -69,7 +79,9 @@ Future<SubmissionLocation> captureSubmissionLocation({
   Duration timeLimit = const Duration(seconds: 25),
 }) async {
   if (!await Geolocator.isLocationServiceEnabled()) {
-    throw Exception('Location services are disabled. Turn on GPS and try again.');
+    throw const LocationCaptureException(
+      'Location services are disabled. Turn on GPS and try again.',
+    );
   }
 
   var permission = await Geolocator.checkPermission();
@@ -77,10 +89,12 @@ Future<SubmissionLocation> captureSubmissionLocation({
     permission = await Geolocator.requestPermission();
   }
   if (permission == LocationPermission.denied) {
-    throw Exception('Location permission is required. Allow location and try again.');
+    throw const LocationCaptureException(
+      'Location permission is required. Allow location and try again.',
+    );
   }
   if (permission == LocationPermission.deniedForever) {
-    throw Exception(
+    throw const LocationCaptureException(
       'Location permission is blocked. Enable it in browser/site settings and try again.',
     );
   }
@@ -99,7 +113,9 @@ Future<SubmissionLocation> captureSubmissionLocation({
     capturedAt: position.timestamp,
   );
   if (!location.isUsable) {
-    throw Exception('Could not read a valid GPS position. Try again.');
+    throw const LocationCaptureException(
+      'Could not read a valid GPS position. Try again.',
+    );
   }
   return location;
 }

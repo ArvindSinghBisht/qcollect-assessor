@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:qcollect_assessor/src/app.dart';
+import 'package:qcollect_assessor/src/core/app_state.dart';
 import 'package:qcollect_assessor/src/core/location_capture.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
 import 'package:qcollect_assessor/src/survey/logic_engine.dart';
@@ -112,7 +113,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
       return true;
     } catch (error) {
       if (!mounted) return false;
-      setState(() => _locationError = '$error');
+      setState(() => _locationError = stripExceptionPrefix('$error'));
       return false;
     } finally {
       if (mounted) setState(() => _capturingLocation = false);
@@ -251,15 +252,24 @@ class _FormFillScreenState extends State<FormFillScreen> {
         await state.refreshBadges();
         state.bumpLists();
         if (mounted) {
-          showAppMessage(context, 'Form submitted for Quality Checker review.');
-          Navigator.pop(context, true);
+          _finishSubmit(
+            state,
+            message: 'Submitted successfully. Sent for Quality Checker review.',
+            goToHistory: true,
+            success: true,
+          );
         }
       } else {
         await state.refreshBadges();
         state.bumpLists();
         if (mounted) {
-          showAppMessage(context, 'No internet. Submission is safely queued and will sync later.');
-          Navigator.pop(context, true);
+          _finishSubmit(
+            state,
+            message:
+                'No internet. Submission is safely queued and will sync later.',
+            goToHistory: false,
+            success: true,
+          );
         }
       }
     } catch (error) {
@@ -269,6 +279,31 @@ class _FormFillScreenState extends State<FormFillScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Pop fill, optionally switch to History, then show a lasting success snackbar
+  /// on the root messenger (so it is not cleared with this route).
+  void _finishSubmit(
+    AppState state, {
+    required String message,
+    required bool goToHistory,
+    bool success = false,
+  }) {
+    final messenger = ScaffoldMessenger.of(context);
+    if (goToHistory) {
+      // History tab index in HomeShell bottom nav.
+      state.requestHomeTab(2);
+    }
+    Navigator.pop(context, true);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: success ? const Color(0xFF0F6A46) : null,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
   }
 
   void _nextPage() {
