@@ -56,9 +56,8 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     if (_controller.text != next && !_controller.selection.isValid) {
       _controller.text = next;
     }
-    if (widget.previewBytes != null &&
-        widget.previewBytes != oldWidget.previewBytes &&
-        (_localBytes == null || _localBytes!.isEmpty)) {
+    // Always adopt the latest parent preview (resume hydrate / retake).
+    if (widget.previewBytes != oldWidget.previewBytes) {
       _localBytes = widget.previewBytes;
     }
   }
@@ -491,6 +490,13 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
                 onPressed: widget.readOnly ? null : () => _capturePhoto(field, gallery: true),
                 icon: const Icon(Icons.photo_library_outlined),
                 label: const Text('Choose from gallery'),
+              ),
+            ],
+            if (fileName.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                fileName,
+                style: TextStyle(fontSize: 12, color: Colors.blueGrey.shade700),
               ),
             ],
             if (map.containsKey('latitude')) ...[
