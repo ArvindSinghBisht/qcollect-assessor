@@ -11,10 +11,17 @@ class ApiException implements Exception {
 
   factory ApiException.fromDio(DioException error) {
     final response = error.response;
+    final statusCode = response?.statusCode;
     final body = asMap(response?.data);
     final nestedError = asMap(body['error']);
-    final message = '${body['message'] ?? nestedError['message'] ?? error.message ?? 'Request failed'}';
-    return ApiException(message, statusCode: response?.statusCode);
+    final fromBody = '${body['message'] ?? nestedError['message'] ?? ''}'.trim();
+    var message = fromBody.isNotEmpty
+        ? fromBody
+        : '${error.message ?? 'Request failed'}';
+    if ((statusCode == 401 || statusCode == 403) && fromBody.isEmpty) {
+      message = 'Session expired. Please sign in again.';
+    }
+    return ApiException(message, statusCode: statusCode);
   }
 
   @override
@@ -44,7 +51,10 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) {
-          if (error.response?.statusCode == 401) {
+          final status = error.response?.statusCode;
+          // Live Spring Security returns empty 403 for missing/invalid JWT
+          // (no AuthenticationEntryPoint). Treat like 401 so stale sessions clear.
+          if (status == 401 || status == 403) {
             onUnauthorized?.call();
           }
           handler.next(error);

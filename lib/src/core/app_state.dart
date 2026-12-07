@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:qcollect_assessor/src/core/api_client.dart';
+import 'package:qcollect_assessor/src/core/jwt_expiry.dart';
 import 'package:qcollect_assessor/src/core/local_database.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
 import 'package:qcollect_assessor/src/core/services.dart';
@@ -61,6 +62,14 @@ class AppState extends ChangeNotifier {
       final rawProject = await _storage.read(key: _projectKey);
       if (rawSession != null && rawSession.isNotEmpty) {
         session = AuthSession.decode(rawSession);
+      }
+      if (session != null && isJwtExpired(session!.accessToken)) {
+        session = null;
+        selectedProject = null;
+        await _storage.delete(key: _sessionKey);
+        await _storage.delete(key: _projectKey);
+        api.clearSession();
+        return;
       }
       if (rawProject != null && rawProject.isNotEmpty && session != null) {
         final id = ProjectMembership.fromJson(
