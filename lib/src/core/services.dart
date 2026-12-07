@@ -147,12 +147,20 @@ class SubmissionService {
     final id = photoId.trim();
     if (id.isEmpty) return;
     try {
+      // Prefer /submissions/photos/{id} (CustomUserDetails). Fallback /photos/{id}.
       await api.delete(
-        '/photos/$id',
+        '/submissions/photos/$id',
         options: api.projectOptions(projectId),
       );
     } catch (_) {
-      // Best-effort: hydrate/history still prefer answer photoIds.
+      try {
+        await api.delete(
+          '/photos/$id',
+          options: api.projectOptions(projectId),
+        );
+      } catch (_) {
+        // Best-effort: hydrate/history still prefer answer photoIds.
+      }
     }
   }
 
