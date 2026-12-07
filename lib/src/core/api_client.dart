@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:qcollect_assessor/src/core/config.dart';
 import 'package:qcollect_assessor/src/core/models.dart';
@@ -162,17 +160,15 @@ class ApiClient {
 
   Future<dynamic> uploadFile({
     required String path,
-    required File file,
+    required List<int> bytes,
+    required String fileName,
     required double latitude,
     required double longitude,
     String? projectId,
   }) async {
     try {
       final formData = FormData.fromMap({
-        'file': await MultipartFile.fromFile(
-          file.path,
-          filename: file.uri.pathSegments.last,
-        ),
+        'file': MultipartFile.fromBytes(bytes, filename: fileName),
         'latitude': latitude,
         'longitude': longitude,
       });

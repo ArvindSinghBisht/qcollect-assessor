@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
@@ -37,6 +38,7 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
   late final TextEditingController _controller;
   bool _capturing = false;
   String _captureError = '';
+  Uint8List? _localBytes;
 
   @override
   void initState() {
@@ -429,16 +431,17 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
   Widget _photoField(SurveyField field) {
     final map = widget.value is Map ? widget.value as Map : const {};
     final path = '${map['_localPath'] ?? ''}';
+    final hasPhoto = _hasLocalPreview(path);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (path.isNotEmpty && File(path).existsSync())
+            if (hasPhoto)
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
-                child: Image.file(File(path), height: 210, fit: BoxFit.cover),
+                child: _localPreviewImage(path: path, height: 210, fit: BoxFit.cover),
               )
             else
               Container(
@@ -457,7 +460,7 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
             FilledButton.tonalIcon(
               onPressed: widget.readOnly || _capturing ? null : () => _capturePhoto(field),
               icon: const Icon(Icons.camera_alt_outlined),
-              label: Text(path.isEmpty ? 'Open camera' : 'Retake photo'),
+              label: Text(hasPhoto ? 'Retake photo' : 'Open camera'),
             ),
             if (field.allowGalleryUpload && !field.requireCameraOnly) ...[
               const SizedBox(height: 8),
@@ -504,14 +507,15 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
   Widget _signatureField(BuildContext context, SurveyField field) {
     final map = widget.value is Map ? widget.value as Map : const {};
     final path = '${map['_localPath'] ?? ''}';
+    final hasSignature = _hasLocalPreview(path);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (path.isNotEmpty && File(path).existsSync())
-              Image.file(File(path), height: 120, fit: BoxFit.contain)
+            if (hasSignature)
+              _localPreviewImage(path: path, height: 120, fit: BoxFit.contain)
             else
               const SizedBox(height: 80, child: Center(child: Text('No signature captured'))),
             const SizedBox(height: 8),
@@ -629,38 +633,55 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
       _captureError = '';
     });
     try {
-      Position? position;
-      try {
-        position = await _getPosition(highAccuracy: field.highAccuracy);
-      } catch (error) {
-        if (field.geotagRequired) rethrow;
-      }
+      // Pick first so a slow/failed GPS prompt does not block capture.
       final image = await ImagePicker().pickImage(
         source: gallery ? ImageSource.gallery : ImageSource.camera,
         imageQuality: 88,
         preferredCameraDevice: CameraDevice.rear,
       );
       if (image == null) return;
-      final stored = await _persistFile(image.path, image.name);
-      final size = await File(stored).length();
+      Position? position;
+      Object? geotagError;
+      try {
+        position = await _getPosition(highAccuracy: field.highAccuracy);
+      } catch (error) {
+        geotagError = error;
+      }
+      final bytes = await image.readAsBytes();
+      final stored = await _persistBytes(
+        bytes: bytes,
+        sourcePath: image.path,
+        originalName: image.name,
+      );
       final media = LocalMedia(
         fieldId: field.id,
-        path: stored,
+        path: stored.path,
         fileName: image.name,
         mimeType: image.mimeType ?? 'image/jpeg',
-        sizeBytes: size,
+        sizeBytes: stored.size,
+        bytes: stored.bytes,
         latitude: position?.latitude,
         longitude: position?.longitude,
       );
+      if (mounted) {
+        setState(() {
+          _localBytes = stored.bytes;
+          if (geotagError != null) {
+            _captureError = field.geotagRequired
+                ? 'Photo kept, but geotag failed: $geotagError'
+                : 'Photo saved without geotag: $geotagError';
+          }
+        });
+      }
       widget.onMedia(media);
       widget.onChanged({
         'fileName': image.name,
         'fileType': image.mimeType ?? 'image/jpeg',
-        'size': size,
-        '_localPath': stored,
-        'latitude': position?.latitude,
-        'longitude': position?.longitude,
-        'accuracy': position?.accuracy,
+        'size': stored.size,
+        '_localPath': stored.path,
+        if (position != null) 'latitude': position.latitude,
+        if (position != null) 'longitude': position.longitude,
+        if (position != null) 'accuracy': position.accuracy,
         'capturedAt': DateTime.now().toIso8601String(),
       });
     } catch (error) {
@@ -678,11 +699,17 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
           .toList();
       final result = await FilePicker.pickFiles(
         allowMultiple: false,
+        withData: true,
         type: allowed.isEmpty ? FileType.any : FileType.custom,
         allowedExtensions: allowed.isEmpty ? null : allowed,
       );
       final picked = result?.files.single;
-      if (picked == null || picked.path == null) return;
+      if (picked == null) return;
+      final pickedBytes = picked.bytes;
+      if ((pickedBytes == null || pickedBytes.isEmpty) &&
+          (picked.path == null || picked.path!.isEmpty)) {
+        return;
+      }
       if (field.maxFileSizeMB != null && picked.size / (1024 * 1024) > field.maxFileSizeMB!) {
         throw Exception('File size exceeds ${field.maxFileSizeMB} MB.');
       }
@@ -690,22 +717,29 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
       try {
         position = await _getPosition(highAccuracy: false);
       } catch (_) {}
-      final stored = await _persistFile(picked.path!, picked.name);
+      final bytes = pickedBytes ?? await File(picked.path!).readAsBytes();
+      final stored = await _persistBytes(
+        bytes: bytes,
+        sourcePath: picked.path,
+        originalName: picked.name,
+      );
       final media = LocalMedia(
         fieldId: field.id,
-        path: stored,
+        path: stored.path,
         fileName: picked.name,
         mimeType: _mimeType(p.extension(picked.name)),
-        sizeBytes: picked.size,
+        sizeBytes: stored.size,
+        bytes: stored.bytes,
         latitude: position?.latitude,
         longitude: position?.longitude,
       );
+      if (mounted) setState(() => _localBytes = stored.bytes);
       widget.onMedia(media);
       widget.onChanged({
         'fileName': picked.name,
         'fileType': media.mimeType,
-        'size': picked.size,
-        '_localPath': stored,
+        'size': stored.size,
+        '_localPath': stored.path,
         'latitude': position?.latitude,
         'longitude': position?.longitude,
       });
@@ -756,23 +790,23 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     final bytes = await controller.toPngBytes();
     controller.dispose();
     if (bytes == null) return;
-    final directory = await _mediaDirectory();
     final fileName = 'signature_${DateTime.now().millisecondsSinceEpoch}.png';
-    final file = File(p.join(directory.path, fileName));
-    await file.writeAsBytes(bytes, flush: true);
+    final stored = await _persistBytes(bytes: bytes, originalName: fileName);
     final media = LocalMedia(
       fieldId: widget.field.id,
-      path: file.path,
+      path: stored.path,
       fileName: fileName,
       mimeType: 'image/png',
-      sizeBytes: bytes.length,
+      sizeBytes: stored.size,
+      bytes: stored.bytes,
     );
+    if (mounted) setState(() => _localBytes = stored.bytes);
     widget.onMedia(media);
     widget.onChanged({
       'fileName': fileName,
       'fileType': 'image/png',
-      'size': bytes.length,
-      '_localPath': file.path,
+      'size': stored.size,
+      '_localPath': stored.path,
       'capturedAt': DateTime.now().toIso8601String(),
     });
   }
@@ -796,6 +830,27 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     );
   }
 
+  bool _hasLocalPreview(String path) {
+    if (_localBytes != null && _localBytes!.isNotEmpty) return true;
+    if (kIsWeb || path.isEmpty) return false;
+    try {
+      return File(path).existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Widget _localPreviewImage({
+    required String path,
+    required double height,
+    required BoxFit fit,
+  }) {
+    if (_localBytes != null && _localBytes!.isNotEmpty) {
+      return Image.memory(_localBytes!, height: height, fit: fit);
+    }
+    return Image.file(File(path), height: height, fit: fit);
+  }
+
   Future<Directory> _mediaDirectory() async {
     final root = await getApplicationDocumentsDirectory();
     final directory = Directory(p.join(root.path, 'qcollect_media'));
@@ -803,11 +858,32 @@ class _DynamicSurveyFieldState extends State<DynamicSurveyField> {
     return directory;
   }
 
-  Future<String> _persistFile(String sourcePath, String originalName) async {
+  Future<({String path, Uint8List bytes, int size})> _persistBytes({
+    required Uint8List bytes,
+    String? sourcePath,
+    required String originalName,
+  }) async {
+    if (kIsWeb) {
+      // path_provider / dart:io File persistence is unavailable on web.
+      return (path: '', bytes: bytes, size: bytes.length);
+    }
     final directory = await _mediaDirectory();
     final safeName = originalName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    final target = p.join(directory.path, '${DateTime.now().microsecondsSinceEpoch}_$safeName');
-    return (await File(sourcePath).copy(target)).path;
+    final target = p.join(
+      directory.path,
+      '${DateTime.now().microsecondsSinceEpoch}_$safeName',
+    );
+    if (sourcePath != null && sourcePath.isNotEmpty) {
+      try {
+        final copied = await File(sourcePath).copy(target);
+        return (path: copied.path, bytes: bytes, size: await copied.length());
+      } catch (_) {
+        // Fall through to write bytes when the picker path is not copyable.
+      }
+    }
+    final file = File(target);
+    await file.writeAsBytes(bytes, flush: true);
+    return (path: file.path, bytes: bytes, size: bytes.length);
   }
 
   String _mimeType(String extension) {

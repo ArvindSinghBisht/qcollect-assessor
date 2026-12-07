@@ -107,10 +107,14 @@ String? validateField(
     final extension = fileName.contains('.')
         ? fileName.split('.').last.toLowerCase()
         : '';
-    final allowed = field.allowedFileTypes
-        .map((item) => item.replaceFirst('.', '').toLowerCase())
-        .toList();
-    if (allowed.isNotEmpty && extension.isNotEmpty && !allowed.contains(extension)) {
+    final fileType = '${value['fileType'] ?? value['mimeType'] ?? ''}'.toLowerCase();
+    if (field.allowedFileTypes.isNotEmpty &&
+        extension.isNotEmpty &&
+        !_fileTypeAllowed(
+          extension: extension,
+          mimeType: fileType,
+          allowed: field.allowedFileTypes,
+        )) {
       return 'Only ${field.allowedFileTypes.join(', ')} files are allowed.';
     }
     final size = int.tryParse(
@@ -138,6 +142,37 @@ String? validateField(
   }
 
   return null;
+}
+
+bool _fileTypeAllowed({
+  required String extension,
+  required String mimeType,
+  required List<String> allowed,
+}) {
+  for (final raw in allowed) {
+    final item = raw.trim().toLowerCase();
+    if (item.isEmpty) continue;
+    if (item.contains('/')) {
+      if (item.endsWith('/*')) {
+        final prefix = item.substring(0, item.length - 1); // keep trailing /
+        if (mimeType.startsWith(prefix)) return true;
+        if (item.startsWith('image/') &&
+            const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp'}
+                .contains(extension)) {
+          return true;
+        }
+        if (item.startsWith('application/') && extension == 'pdf') {
+          return true;
+        }
+      } else if (mimeType == item) {
+        return true;
+      }
+      continue;
+    }
+    final ext = item.startsWith('.') ? item.substring(1) : item;
+    if (extension == ext) return true;
+  }
+  return false;
 }
 
 Map<String, String> validateSurvey(

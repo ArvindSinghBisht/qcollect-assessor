@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 Map<String, dynamic> asMap(dynamic value) {
   if (value is Map<String, dynamic>) return value;
@@ -319,6 +320,7 @@ class LocalMedia {
     required this.fileName,
     required this.mimeType,
     required this.sizeBytes,
+    this.bytes,
     this.latitude,
     this.longitude,
     this.uploaded = false,
@@ -329,6 +331,10 @@ class LocalMedia {
   final String fileName;
   final String mimeType;
   final int sizeBytes;
+
+  /// In-memory payload for platforms (e.g. web) without durable local paths.
+  /// Not persisted to SQLite JSON — kept only while the draft object is in memory.
+  final Uint8List? bytes;
   final double? latitude;
   final double? longitude;
   final bool uploaded;
@@ -339,6 +345,7 @@ class LocalMedia {
         fileName: fileName,
         mimeType: mimeType,
         sizeBytes: sizeBytes,
+        bytes: bytes,
         latitude: latitude,
         longitude: longitude,
         uploaded: uploaded ?? this.uploaded,
