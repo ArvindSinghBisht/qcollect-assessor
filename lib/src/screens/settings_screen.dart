@@ -246,7 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ListTile(
                       leading: const Icon(Icons.business_center_outlined),
                       title: const Text('Active project'),
-                      subtitle: Text('${state.selectedProject!.projectName}\nRole: Assessor'),
+                      subtitle: Text('${state.selectedProject!.projectName}\nRole: ACCESSOR'),
                       isThreeLine: true,
                     ),
                     if (state.accessorProjects.length > 1)

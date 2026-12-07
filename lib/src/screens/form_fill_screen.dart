@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:qcollect_assessor/src/app.dart';
 import 'package:qcollect_assessor/src/core/app_state.dart';
@@ -82,12 +84,123 @@ class _FormFillScreenState extends State<FormFillScreen> {
         _survey!.surveyJson,
         fallbackTitle: _survey!.formName,
       );
+      if (_serverSubmissionId.isNotEmpty) {
+        await _hydrateMediaFromServer(state);
+      }
       unawaited(_refreshSubmissionLocation(force: _submissionLocation == null));
     } catch (error) {
       if (mounted) showAppMessage(context, '$error', error: true);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _hydrateMediaFromServer(AppState state) async {
+    try {
+      final photos = await state.submissions.getPhotos(
+        submissionId: _serverSubmissionId,
+        projectId: state.selectedProject!.projectId,
+      );
+      if (photos.isEmpty || !mounted) return;
+
+      final nextAnswers = Map<String, dynamic>.from(_answers);
+      final nextMedia = [..._media];
+      final schema = _schema;
+      final photoFields = schema == null
+          ? const <SurveyField>[]
+          : schema.allFields
+              .where(
+                (field) =>
+                    field.type == 'Geotagged photo' ||
+                    field.type == 'File upload' ||
+                    field.type == 'Signature',
+              )
+              .toList();
+
+      for (var index = 0; index < photos.length; index++) {
+        final photo = photos[index];
+        SurveyField? field;
+        for (final candidate in photoFields) {
+          final value = nextAnswers[candidate.id];
+          if (value is Map) {
+            final name = '${value['fileName'] ?? ''}'.trim();
+            if (name.isNotEmpty &&
+                (name == photo.fileName ||
+                    name.endsWith(photo.fileName) ||
+                    photo.fileName.endsWith(name))) {
+              field = candidate;
+              break;
+            }
+          }
+        }
+        field ??= index < photoFields.length ? photoFields[index] : null;
+        if (field == null) continue;
+
+        final existing = nextAnswers[field.id];
+        final map = existing is Map
+            ? Map<String, dynamic>.from(existing)
+            : <String, dynamic>{
+                'fileName': photo.fileName,
+              };
+        if (photo.fileUrl.isNotEmpty) {
+          map['url'] = photo.fileUrl;
+          map['photoUrl'] = photo.fileUrl;
+        }
+        if (photo.id.isNotEmpty) map['photoId'] = photo.id;
+        nextAnswers[field.id] = map;
+
+        Uint8List? previewBytes;
+        try {
+          final path = photo.fileUrl.trim().isEmpty
+              ? '/photos/${photo.id}'
+              : state.api.resolveMediaUrl(photo.fileUrl);
+          final response = await state.api.dio.get<List<int>>(
+            path,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          final data = response.data;
+          if (data != null && data.isNotEmpty) {
+            previewBytes = Uint8List.fromList(data);
+          }
+        } catch (_) {
+          previewBytes = null;
+        }
+
+        nextMedia.removeWhere((item) => item.fieldId == field!.id);
+        nextMedia.add(
+          LocalMedia(
+            fieldId: field.id,
+            path: '',
+            fileName: photo.fileName,
+            mimeType: 'image/jpeg',
+            sizeBytes: previewBytes?.length ?? 0,
+            bytes: previewBytes,
+            uploaded: true,
+            latitude: photo.latitude,
+            longitude: photo.longitude,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _answers = nextAnswers;
+        _media = nextMedia;
+      });
+    } catch (_) {
+      // Preview hydration is best-effort; answers still restore.
+    }
+  }
+
+  Uint8List? _previewBytesFor(String fieldId) {
+    for (final media in _media) {
+      if (media.fieldId == fieldId &&
+          media.bytes != null &&
+          media.bytes!.isNotEmpty) {
+        return media.bytes;
+      }
+    }
+    return null;
   }
 
   void _applySubmissionLocation(SubmissionLocation location) {
@@ -203,9 +316,13 @@ class _FormFillScreenState extends State<FormFillScreen> {
         draft = await state.sync.syncOne(draft);
         _serverSubmissionId = draft.serverSubmissionId;
         _media = draft.media;
-        if (mounted) showAppMessage(context, 'Draft saved to the server.');
+        if (mounted) {
+          showAppMessage(context, 'Draft saved to the server.');
+          Navigator.pop(context);
+        }
       } else if (mounted) {
         showAppMessage(context, 'Draft saved offline and queued for synchronisation.');
+        Navigator.pop(context);
       }
       await state.refreshBadges();
       state.bumpLists();
@@ -224,8 +341,8 @@ class _FormFillScreenState extends State<FormFillScreen> {
     final errors = validateSurvey(schema, _answers);
     setState(() => _errors = errors);
     if (errors.isNotEmpty) {
-      final first = errors.values.first;
-      showAppMessage(context, first, error: true);
+      final summary = errors.values.take(3).join(' · ');
+      showAppMessage(context, summary, error: true);
       final pageWithError = schema.pages.indexWhere(
         (page) => page.fields.any((field) => errors.containsKey(field.id)),
       );
@@ -440,6 +557,7 @@ class _FormFillScreenState extends State<FormFillScreen> {
                       readOnly: item.$2.readOnly,
                       onChanged: (value) => _setAnswer(item.$1.id, value),
                       onMedia: _setMedia,
+                      previewBytes: _previewBytesFor(item.$1.id),
                     ),
                   ),
                 ],
