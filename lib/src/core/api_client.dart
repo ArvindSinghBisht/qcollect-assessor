@@ -18,6 +18,12 @@ class ApiException implements Exception {
         : '${error.message ?? 'Request failed'}';
     if ((statusCode == 401 || statusCode == 403) && fromBody.isEmpty) {
       message = 'Session expired. Please sign in again.';
+    } else if (fromBody.isEmpty &&
+        (error.type == DioExceptionType.connectionTimeout ||
+            error.type == DioExceptionType.receiveTimeout ||
+            error.type == DioExceptionType.connectionError)) {
+      message =
+          'Server is taking too long to respond (it may be waking up). Tap Retry in a moment.';
     }
     return ApiException(message, statusCode: statusCode);
   }
@@ -48,12 +54,29 @@ class ApiClient {
           }
           handler.next(options);
         },
-        onError: (error, handler) {
+        onError: (error, handler) async {
           final status = error.response?.statusCode;
           // Live Spring Security returns empty 403 for missing/invalid JWT
           // (no AuthenticationEntryPoint). Treat like 401 so stale sessions clear.
           if (status == 401 || status == 403) {
             onUnauthorized?.call();
+          }
+
+          // One retry after Render cold-start / transient network timeouts.
+          final retries = error.requestOptions.extra['retryCount'] as int? ?? 0;
+          final retriable = error.type == DioExceptionType.connectionTimeout ||
+              error.type == DioExceptionType.receiveTimeout ||
+              error.type == DioExceptionType.connectionError;
+          if (retries < 1 && retriable) {
+            error.requestOptions.extra['retryCount'] = retries + 1;
+            try {
+              await Future<void>.delayed(const Duration(seconds: 2));
+              final response = await dio.fetch(error.requestOptions);
+              handler.resolve(response);
+              return;
+            } catch (_) {
+              // Fall through and surface the original timeout.
+            }
           }
           handler.next(error);
         },
